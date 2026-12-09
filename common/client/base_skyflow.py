@@ -263,6 +263,11 @@ class BaseSkyflowImpl(BaseSkyflow):
         def get_log_level(self):
             return self.__log_level
 
+        def _apply_shared_vault_client_state(self, vault_client):
+            vault_client.set_logger(self.__log_level, self.__logger)
+            if self.__skyflow_credentials is not None:
+                vault_client.set_common_skyflow_credentials(self.__skyflow_credentials)
+
         def _add_vault_config(self, config):
             self._validate_vault_config(self.__logger, config)
             vault_id = config.get(OptionField.VAULT_ID)
@@ -280,6 +285,7 @@ class BaseSkyflowImpl(BaseSkyflow):
             if self._detect_cls is not None:
                 vault_config[OptionField.DETECT_CONTROLLER] = self._detect_cls(vault_client)
             self.__vault_configs[vault_id] = vault_config
+            self._apply_shared_vault_client_state(vault_client)
             log_info(self._skyflow_messages.Info.VAULT_CONTROLLER_INITIALIZED.value.format(vault_id), self.__logger)
             if self._detect_cls is not None:
                 log_info(self._skyflow_messages.Info.DETECT_CONTROLLER_INITIALIZED.value.format(vault_id), self.__logger)
@@ -297,6 +303,7 @@ class BaseSkyflowImpl(BaseSkyflow):
                 OptionField.VAULT_CLIENT: vault_client,
                 OptionField.CONTROLLER: self._connection_cls(vault_client)
             }
+            self._apply_shared_vault_client_state(vault_client)
             log_info(self._skyflow_messages.Info.CONNECTION_CONTROLLER_INITIALIZED.value.format(connection_id), self.__logger)
 
         def _update_vault_client_logger(self, log_level, logger):
