@@ -127,6 +127,67 @@ class TestMakeSkyflowClassBasics(unittest.TestCase):
         self.assertEqual(client.get_log_level(), LogLevel.WARN)
 
 
+GLOBAL_CREDENTIALS = {"token": "global"}
+VAULT_CONFIG_NO_CREDS = {"vault_id": "v1", "cluster_id": "c1"}
+SECOND_VAULT_CONFIG_NO_CREDS = {"vault_id": "v2", "cluster_id": "c2"}
+
+
+class TestGlobalCredentialInheritance(unittest.TestCase):
+    def _vault_client(self, client, vault_id):
+        return client.vault(vault_id).vault_client
+
+    def test_build_time_vault_inherits_builder_credentials(self):
+        Skyflow = make_fake_skyflow()
+        client = (
+            Skyflow.builder()
+            .add_skyflow_credentials(GLOBAL_CREDENTIALS)
+            .add_vault_config(VAULT_CONFIG_NO_CREDS)
+            .build()
+        )
+        self.assertEqual(self._vault_client(client, "v1").credentials, GLOBAL_CREDENTIALS)
+
+    def test_vault_added_after_build_inherits_builder_credentials(self):
+        Skyflow = make_fake_skyflow()
+        client = (
+            Skyflow.builder()
+            .add_skyflow_credentials(GLOBAL_CREDENTIALS)
+            .add_vault_config(VAULT_CONFIG_NO_CREDS)
+            .build()
+        )
+        client.add_vault_config(SECOND_VAULT_CONFIG_NO_CREDS)
+        self.assertEqual(self._vault_client(client, "v2").credentials, GLOBAL_CREDENTIALS)
+
+    def test_vault_added_after_client_level_credentials_inherits_them(self):
+        Skyflow = make_fake_skyflow()
+        client = Skyflow.builder().add_vault_config(VAULT_CONFIG).build()
+        client.add_skyflow_credentials(GLOBAL_CREDENTIALS)
+        client.add_vault_config(SECOND_VAULT_CONFIG_NO_CREDS)
+        self.assertEqual(self._vault_client(client, "v2").credentials, GLOBAL_CREDENTIALS)
+
+    def test_vault_added_after_build_without_global_credentials_has_none(self):
+        Skyflow = make_fake_skyflow()
+        client = Skyflow.builder().add_vault_config(VAULT_CONFIG).build()
+        client.add_vault_config(SECOND_VAULT_CONFIG_NO_CREDS)
+        self.assertIsNone(self._vault_client(client, "v2").credentials)
+
+    def test_vault_added_after_build_receives_logger(self):
+        Skyflow = make_fake_skyflow()
+        client = Skyflow.builder().add_vault_config(VAULT_CONFIG).build()
+        client.add_vault_config(SECOND_VAULT_CONFIG_NO_CREDS)
+        self.assertIsNotNone(self._vault_client(client, "v2").logger)
+
+    def test_connection_added_after_build_inherits_builder_credentials(self):
+        Skyflow = make_fake_skyflow(with_connections=True)
+        client = (
+            Skyflow.builder()
+            .add_skyflow_credentials(GLOBAL_CREDENTIALS)
+            .add_connection_config({"connection_id": "conn1", "connection_url": "https://x"})
+            .build()
+        )
+        client.add_connection_config({"connection_id": "conn2", "connection_url": "https://y"})
+        self.assertEqual(client.connection("conn2").vault_client.credentials, GLOBAL_CREDENTIALS)
+
+
 class TestConnectionAndDetectGating(unittest.TestCase):
     def test_connection_methods_do_not_exist_when_connection_cls_not_supplied(self):
         """connection()/add_connection_config()/etc. come from ConnectionMixin, which
