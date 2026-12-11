@@ -85,7 +85,7 @@ The Skyflow SDK enables you to connect to your Skyflow Vault(s) to securely hand
 
 ### Require
 
-- Python 3.9 and above (tested with Python 3.9)
+- Python 3.10 and above (tested with Python 3.10)
 
 ### Configuration
 
@@ -1173,7 +1173,7 @@ Most first-run problems come from configuration mismatches. Every error raised b
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| `pip install skyflow` fails / `RuntimeError: skyflow requires Python 3.9+` | Python older than 3.9 | Use Python 3.9 or above. |
+| `pip install skyflow` fails / `RuntimeError: skyflow requires Python 3.10+` | Python older than 3.10 | Use Python 3.10 or above. |
 | Connection/DNS failures, or 404 on every call | Wrong `cluster_id` | `cluster_id` is the first segment of your vault URL: `https://{cluster_id}.vault.skyflowapis.com`. |
 | Requests hit the wrong host / unexpected auth failures | Wrong `env` | Match `env` to where your vault runs (`Env.PROD`, `Env.SANDBOX`, `Env.DEV`, `Env.STAGE`). |
 | `401 Unauthorized` | Invalid or expired credentials | Verify your API key / service-account credentials. Regenerate if needed. |

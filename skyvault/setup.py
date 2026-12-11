@@ -10,8 +10,8 @@ from setuptools.command.build_py import build_py as _build_py
 from setuptools.command.sdist import sdist as _sdist
 
 
-if sys.version_info < (3, 9):
-    raise RuntimeError("skyflow requires Python 3.9+")
+if sys.version_info < (3, 10):
+    raise RuntimeError("skyflow requires Python 3.10+")
 current_version = '2.2.0.dev0+10f058c'
 
 HERE = os.path.abspath(os.path.dirname(__file__))
@@ -102,5 +102,5 @@ setup(
             'griffe == 2.2.0; python_version >= "3.10"',
         ]
     },
-    python_requires=">=3.9",
+    python_requires=">=3.10",
 )
