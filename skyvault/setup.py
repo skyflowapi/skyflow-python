@@ -91,6 +91,7 @@ setup(
         'requests >= 2.28.0',
         'cryptography >= 44.0.2',
         'httpx >= 0.21.2',
+        'anyio >= 4.14.2',
         'python-dotenv >= 1.1.0, < 2',
     ],
     extras_require={
