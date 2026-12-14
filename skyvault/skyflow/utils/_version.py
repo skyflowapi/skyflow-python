@@ -1,1 +1,1 @@
-SDK_VERSION = '2.2.0.dev0+10f058c'
+SDK_VERSION = '2.2.1'
