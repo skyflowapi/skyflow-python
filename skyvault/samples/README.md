@@ -4,7 +4,7 @@ Runnable examples for the Skyflow Python SDK, grouped by area. Start with the [R
 
 ## Prerequisites
 
-- Python 3.9 or above
+- Python 3.10 or above
 - The SDK installed: `pip install skyflow`
 - A Skyflow account, a vault, and a service account (see [Before you begin](../README.md#before-you-begin))
 - Your `vault_id`, `cluster_id`, `env`, and one credential (API key, bearer token, or service-account credentials)

@@ -5,7 +5,7 @@ Runnable examples for the `skyflow-flowvault-python` SDK — one file per operat
 
 ## Prerequisites
 
-- Python 3.9+
+- Python 3.10+
 - `pip install skyflow-flowvault-python`
 - A FlowVault vault and Skyflow credentials (a service-account `credentials.json`, an API key, or a
   bearer token).

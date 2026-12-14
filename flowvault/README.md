@@ -70,7 +70,7 @@ The `flowvault` module is a Skyflow Python SDK for vault operations. It shares i
 
 ## Requirements
 
-- Python 3.9 and above
+- Python 3.10 and above
 
 ## Configuration
 
