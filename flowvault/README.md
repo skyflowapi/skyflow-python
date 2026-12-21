@@ -163,7 +163,7 @@ Credentials resolve **most specific first**:
 
 1. **Per-vault** — `vault_config['credentials']`. Wins for that vault.
 2. **Client-wide** — `Skyflow.builder().add_skyflow_credentials(credentials)`. Used by any vault that has none of its own.
-3. **Environment** — if neither is provided, the SDK reads the `SKYFLOW_CREDENTIALS` environment variable.
+3. **Environment** — if neither is provided, the SDK reads the `SKYFLOW_CREDENTIALS` environment variable. If that isn't set, it reads `SKYFLOW_CREDENTIALS` from the nearest `.env` file, looking in the current working directory and then its parent directories. The SDK reads only that key and doesn't load the `.env` file into the environment. If your app needs other values from `.env`, call `load_dotenv()` from `python-dotenv` yourself.
 
 If none of the three yields credentials, the call fails with a `SkyflowError`.
 

@@ -959,6 +959,8 @@ The SDK accepts one of several types of credentials object.
 5. **Environment variables**
    If no credentials are explicitly provided, the SDK automatically looks for the SKYFLOW_CREDENTIALS environment variable. Use to avoid hardcoding credentials in source code. This variable must return an object like one of the examples above.
 
+   If the variable isn't set, the SDK reads `SKYFLOW_CREDENTIALS` from the nearest `.env` file, looking in the current working directory and then its parent directories. The SDK reads only that key and doesn't load the `.env` file into the environment. If your app needs other values from `.env`, call `load_dotenv()` from `python-dotenv` yourself.
+
 > [!NOTE]
 > Only one type of credential can be used at a time. If multiple credentials are provided, the last one added will take precedence.
 
