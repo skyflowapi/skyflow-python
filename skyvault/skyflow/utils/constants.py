@@ -155,6 +155,8 @@ class OptionField:
     VAULT_ID = 'vault_id'
     CONNECTION_ID = 'connection_id'
     CONNECTION_URL = 'connection_url'
+    CONNECT_TIMEOUT = 'connect_timeout'
+    READ_TIMEOUT = 'read_timeout'
     VAULT_CLIENT = 'vault_client'
     VAULT_CONTROLLER = 'vault_controller'
     DETECT_CONTROLLER = 'detect_controller'

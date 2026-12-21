@@ -28,6 +28,48 @@ FAILURE_STATUS_CODE = 400
 ERROR_RESPONSE_CONTENT = '"message": "Invalid Request"'
 ERROR_FROM_CLIENT_RESPONSE_CONTENT = b'{"error": {"message": "Invalid Request"}}'
 
+@patch('skyflow.vault.controller._connections.get_credentials', return_value={"api_key": "k"})
+@patch('requests.Session.send')
+class TestConnectionTimeout(unittest.TestCase):
+    def _invoke(self, config):
+        vault_client = Mock()
+        vault_client.get_config.return_value = config
+        vault_client.get_bearer_token.return_value = VALID_BEARER_TOKEN
+        vault_client.get_common_skyflow_credentials.return_value = None
+        return Connection(vault_client).invoke(InvokeConnectionRequest(method=RequestMethod.POST, body=VALID_BODY))
+
+    def _ok(self, mock_send):
+        mock_send.return_value = Mock(status_code=SUCCESS_STATUS_CODE, content=SUCCESS_RESPONSE_CONTENT,
+                                      headers={'x-request-id': 'r'})
+
+    def test_invoke_defaults_to_60_second_connect_and_read_timeout(self, mock_send, _mock_get_credentials):
+        self._ok(mock_send)
+        self._invoke(VAULT_CONFIG)
+        _, kwargs = mock_send.call_args
+        self.assertEqual(kwargs.get("timeout"), (60, 60))
+
+    def test_invoke_uses_configured_timeouts(self, mock_send, _mock_get_credentials):
+        self._ok(mock_send)
+        self._invoke({**VAULT_CONFIG, "connect_timeout": 5, "read_timeout": 180})
+        _, kwargs = mock_send.call_args
+        self.assertEqual(kwargs.get("timeout"), (5, 180))
+
+    def test_invoke_uses_default_for_the_timeout_not_configured(self, mock_send, _mock_get_credentials):
+        self._ok(mock_send)
+        self._invoke({**VAULT_CONFIG, "read_timeout": 300})
+        _, kwargs = mock_send.call_args
+        self.assertEqual(kwargs.get("timeout"), (60, 300))
+
+    def test_invoke_timeout_raises_timed_out_error_with_server_error_code(self, mock_send, _mock_get_credentials):
+        for error in (requests.exceptions.ReadTimeout("slow"), requests.exceptions.ConnectTimeout("down")):
+            with self.subTest(error=type(error).__name__):
+                mock_send.side_effect = error
+                with self.assertRaises(SkyflowError) as context:
+                    self._invoke(VAULT_CONFIG)
+                self.assertEqual(context.exception.message, SkyflowMessages.Error.INVOKE_CONNECTION_TIMED_OUT.value)
+                self.assertEqual(context.exception.http_code, SkyflowMessages.ErrorCodes.SERVER_ERROR.value)
+
+
 class TestConnection(unittest.TestCase):
     def setUp(self):
         self.mock_vault_client = Mock()

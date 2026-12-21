@@ -16,6 +16,6 @@ def complete_deidentify_file(request, run_id, fetcher, logger=None, sleeper=time
 
     if response.status == DetectRunStatus.SUCCESS and (request.file is not None or request.file_path is not None):
         input_name = request.file_path if request.file_path is not None else getattr(request.file, "name", None)
-        write_outputs(response.output, response.output_type, input_name, request.output_directory)
+        write_outputs(response.output, response.output_type, input_name, request.output_directory, logger=logger)
 
     return response

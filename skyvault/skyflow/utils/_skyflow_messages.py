@@ -126,6 +126,8 @@ class SkyflowMessages:
         UPDATE_FAILED = f"{error_prefix} Update operation failed."
         TOKENIZE_FAILED = f"{error_prefix} Tokenize operation failed."
         INVOKE_CONNECTION_FAILED = f"{error_prefix} Invoke Connection operation failed."
+        INVOKE_CONNECTION_TIMED_OUT = f"{error_prefix} Invoke Connection operation timed out. If the connection is expected to be slow, set a larger 'connect_timeout' or 'read_timeout' in the connection config."
+        INVALID_CONNECTION_TIMEOUT = f"{error_prefix} Initialization failed. Invalid {{}} for connection with id {{}}. Specify a positive number of seconds."
 
         INVALID_IDS_TYPE = f"{error_prefix} Validation error. 'ids' has a value of type {{}}. Specify 'ids' as list."
         INVALID_REDACTION_TYPE = f"{error_prefix} Validation error. 'redaction_type' has a value of type {{}}. Specify 'redaction_type' as type Skyflow.RedactionType."
@@ -399,6 +401,8 @@ class SkyflowMessages:
         QUERY_REQUEST_REJECTED = f"{ERROR}: [{error_prefix}] Query request resulted in failure."
         GET_REQUEST_REJECTED = f"{ERROR}: [{error_prefix}] Get request resulted in failure."
         INVOKE_CONNECTION_REQUEST_REJECTED = f"{ERROR}: [{error_prefix}] Invoke connection request resulted in failure."
+        INVOKE_CONNECTION_TIMED_OUT = f"{ERROR}: [{error_prefix}] Invoke connection request timed out."
+        INVALID_CONNECTION_TIMEOUT = f"{ERROR}: [{error_prefix}] Invalid connection config. {{}} must be a positive number of seconds."
         
         EMPTY_RUN_ID = f"{ERROR}: [{error_prefix}] Validation error. Run id cannot be empty. Specify a valid run id."
         INVALID_RUN_ID = f"{ERROR}: [{error_prefix}] Validation error. Invalid run id. Specify a valid run id as string."

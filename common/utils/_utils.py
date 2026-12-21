@@ -2,7 +2,6 @@ import os
 import re
 
 import dotenv
-from dotenv import load_dotenv
 
 from common.errors import SkyflowError
 from . import SkyflowMessages
@@ -11,6 +10,22 @@ from .enums import Env, EnvUrls
 from .logger import log_error_log
 
 invalid_input_error_code = SkyflowMessages.ErrorCodes.INVALID_INPUT.value
+SKYFLOW_CREDENTIALS_ENV = "SKYFLOW_CREDENTIALS"
+
+
+def _env_skyflow_credentials():
+    """
+    Returns SKYFLOW_CREDENTIALS from the process environment, else from the nearest .env file.
+    The .env file is only read: none of its keys are written to os.environ, so it cannot change
+    settings such as proxies or TLS verification for the rest of the host process.
+    """
+    env_value = os.getenv(SKYFLOW_CREDENTIALS_ENV)
+    if env_value:
+        return env_value
+    dotenv_path = dotenv.find_dotenv(usecwd=True)
+    if not dotenv_path:
+        return None
+    return dotenv.dotenv_values(dotenv_path).get(SKYFLOW_CREDENTIALS_ENV)
 
 
 def get_credentials(config_level_creds=None, common_skyflow_creds=None, logger=None):
@@ -18,10 +33,7 @@ def get_credentials(config_level_creds=None, common_skyflow_creds=None, logger=N
         return config_level_creds
     if common_skyflow_creds is not None:
         return common_skyflow_creds
-    dotenv_path = dotenv.find_dotenv(usecwd=True)
-    if dotenv_path:
-        load_dotenv(dotenv_path)
-    env_skyflow_credentials = os.getenv("SKYFLOW_CREDENTIALS")
+    env_skyflow_credentials = _env_skyflow_credentials()
     if env_skyflow_credentials:
         env_creds = env_skyflow_credentials.strip().replace('\n', '\\n')
         return {'credentials_string': env_creds}

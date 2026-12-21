@@ -3,11 +3,13 @@ import os
 
 from common.errors import SkyflowError
 from common.utils import SkyflowMessages
+from common.utils.logger import log_error_log
 
 from ._constants import (
     DATA_SOURCE_BASE64,
     PROCESSED_FILE_PREFIX,
-    ENTITIES_TYPE_TOKEN,
+    ENTITY_FILE_TYPES,
+    KNOWN_PROCESSED_FILE_TYPES,
     ENTITIES_EXTENSION,
     BINARY_EXTENSION,
     DEFAULT_OUTPUT_BASE_NAME,
@@ -16,8 +18,12 @@ from ._constants import (
     DASH,
 )
 
+# Never follow a symbolic link that already sits at an output name. O_NOFOLLOW is absent on Windows.
+_WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+_FILE_MODE = 0o666
 
-def write_outputs(outputs, output_type, input_file_name, output_directory):
+
+def write_outputs(outputs, output_type, input_file_name, output_directory, logger=None):
     if not outputs:
         return []
     if output_type is None or output_type.value != DATA_SOURCE_BASE64:
@@ -35,6 +41,7 @@ def write_outputs(outputs, output_type, input_file_name, output_directory):
                     None,
                 )
 
+    root = os.path.realpath(directory if directory is not None else os.curdir)
     base = _strip_extension(input_file_name)
     used = set()
     written = []
@@ -44,9 +51,18 @@ def write_outputs(outputs, output_type, input_file_name, output_directory):
         name = _file_name(base, output, used)
         used.add(name)
         target = name if directory is None else os.path.join(directory, name)
+        # Write through the already-resolved directory, so a directory swapped for a symbolic link
+        # after the check cannot redirect the write.
+        resolved_target = os.path.join(root, name)
+        if not _is_inside(root, resolved_target):
+            log_error_log(SkyflowMessages.ErrorLogs.OUTPUT_PATH_OUTSIDE_DIRECTORY.value, logger)
+            raise SkyflowError(
+                SkyflowMessages.Error.OUTPUT_PATH_OUTSIDE_DIRECTORY.value.format(target),
+                None,
+            )
         try:
             data = base64.b64decode(output.processed_file)
-            with open(target, "wb") as handle:
+            with os.fdopen(os.open(resolved_target, _WRITE_FLAGS, _FILE_MODE), "wb") as handle:
                 handle.write(data)
         except (ValueError, OSError):
             raise SkyflowError(
@@ -67,9 +83,23 @@ def _strip_extension(file_name):
     return base or DEFAULT_OUTPUT_BASE_NAME
 
 
+def _known_type(processed_file_type):
+    """Returns the type in upper case if the Detect API defines it, otherwise an empty string."""
+    if not isinstance(processed_file_type, str):
+        return ""
+    file_type = processed_file_type.strip().upper()
+    return file_type if file_type in KNOWN_PROCESSED_FILE_TYPES else ""
+
+
+def _is_inside(root, target):
+    """True if target resolves to a path strictly inside root."""
+    resolved = os.path.realpath(target)
+    return resolved != root and os.path.dirname(resolved) == root
+
+
 def _file_name(base, output, used):
-    file_type = output.processed_file_type or ""
-    is_entities = ENTITIES_TYPE_TOKEN in file_type.upper()
+    file_type = _known_type(output.processed_file_type)
+    is_entities = file_type in ENTITY_FILE_TYPES
     if output.processed_file_extension is not None:
         extension = output.processed_file_extension.value
     elif is_entities:

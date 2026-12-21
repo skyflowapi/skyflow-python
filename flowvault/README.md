@@ -879,6 +879,9 @@ Sample response (partial success):
 
 Accessors on each `UploadFilesResponseRecord`: `.skyflow_id`, `.table_name`, `.columns`, `.http_code`, `.error`, `.request_id`. Each entry in `.columns` is an `UploadFilesColumnResult` with `.column`, `.file_name`, `.upload_status` (`"UPLOADED"`, `"FAILED"`, or `"SKIPPED"`), and `.error`.
 
+- A column whose signed URL isn't an `https` URL is `FAILED` with the error `"PUT failed: the signed URL is not an https URL"`, and its file is never read or sent.
+- Redirects from the signed URL are not followed; a redirect response is reported as a failed upload (`"PUT failed: <status>"`).
+
 ```python
 for record in response.records:
     for column in (record.columns or []):
