@@ -1,5 +1,6 @@
 import json
 import requests
+from urllib3.exceptions import ReadTimeoutError
 from skyflow.error import SkyflowError
 from skyflow.utils import construct_invoke_connection_request, SkyflowMessages, get_metrics, \
     parse_invoke_connection_response
@@ -22,6 +23,31 @@ def _connection_timeout(config):
         config.get(OptionField.CONNECT_TIMEOUT, DEFAULT_CONNECT_TIMEOUT_SECONDS),
         config.get(OptionField.READ_TIMEOUT, DEFAULT_READ_TIMEOUT_SECONDS),
     )
+
+
+def _is_timeout(error):
+    """
+    True if error is a timeout. Requests raises Timeout while connecting or waiting for headers, but
+    a read that times out while the response body is downloaded reaches the caller as a
+    ConnectionError wrapping urllib3's ReadTimeoutError. Other connection errors are not timeouts.
+    """
+    if isinstance(error, requests.exceptions.Timeout):
+        return True
+    if not isinstance(error, requests.exceptions.ConnectionError):
+        return False
+    seen = set()
+    pending = [error]
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, ReadTimeoutError):
+            return True
+        pending.extend(arg for arg in getattr(current, "args", ()) if isinstance(arg, BaseException))
+        pending.append(current.__cause__)
+        pending.append(current.__context__)
+    return False
 
 
 class Connection:
@@ -53,7 +79,11 @@ class Connection:
             invoke_connection_response = parse_invoke_connection_response(response)
             return invoke_connection_response
 
-        except requests.exceptions.Timeout:
+        except requests.exceptions.RequestException as e:
+            if not _is_timeout(e):
+                log_error_log(SkyflowMessages.ErrorLogs.INVOKE_CONNECTION_REQUEST_REJECTED.value, self.__vault_client.get_logger())
+                raise SkyflowError(SkyflowMessages.Error.INVOKE_CONNECTION_FAILED.value,
+                                   SkyflowMessages.ErrorCodes.SERVER_ERROR.value)
             log_error_log(SkyflowMessages.ErrorLogs.INVOKE_CONNECTION_TIMED_OUT.value, self.__vault_client.get_logger())
             # Same error code as any other failed connection call, so existing error handling still matches.
             raise SkyflowError(SkyflowMessages.Error.INVOKE_CONNECTION_TIMED_OUT.value,

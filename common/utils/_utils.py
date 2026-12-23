@@ -20,7 +20,9 @@ def _env_skyflow_credentials():
     settings such as proxies or TLS verification for the rest of the host process.
     """
     env_value = os.getenv(SKYFLOW_CREDENTIALS_ENV)
-    if env_value:
+    if env_value is not None:
+        # Set in the environment, even to an empty string: it stays authoritative, as it did when
+        # the .env file was loaded without overriding existing variables.
         return env_value
     dotenv_path = dotenv.find_dotenv(usecwd=True)
     if not dotenv_path:

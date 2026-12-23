@@ -397,7 +397,7 @@ class TestValidations(unittest.TestCase):
     def test_validate_connection_config_rejects_invalid_timeouts(self):
         for validator in (validate_connection_config, validate_update_connection_config):
             for key in ("connect_timeout", "read_timeout"):
-                for value in (0, -5, "30", None, True):
+                for value in (0, -5, "30", None, True, float("nan"), float("inf"), float("-inf")):
                     with self.subTest(validator=validator.__name__, key=key, value=value):
                         config = {
                             "connection_id": "conn123",

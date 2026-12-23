@@ -1,7 +1,10 @@
+import http.server
 import json
+import threading
 import unittest
 from unittest.mock import Mock, patch, MagicMock
 import requests
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
 from skyflow.error import SkyflowError
 from skyflow.utils import SkyflowMessages, parse_invoke_connection_response
 from skyflow.utils._utils import get_data_from_content_type, construct_invoke_connection_request
@@ -68,6 +71,79 @@ class TestConnectionTimeout(unittest.TestCase):
                     self._invoke(VAULT_CONFIG)
                 self.assertEqual(context.exception.message, SkyflowMessages.Error.INVOKE_CONNECTION_TIMED_OUT.value)
                 self.assertEqual(context.exception.http_code, SkyflowMessages.ErrorCodes.SERVER_ERROR.value)
+
+
+@patch('skyflow.vault.controller._connections.get_credentials', return_value={"api_key": "k"})
+@patch('requests.Session.send')
+class TestConnectionTimeoutClassification(unittest.TestCase):
+    def _invoke(self):
+        vault_client = Mock()
+        vault_client.get_config.return_value = VAULT_CONFIG
+        vault_client.get_bearer_token.return_value = VALID_BEARER_TOKEN
+        vault_client.get_common_skyflow_credentials.return_value = None
+        return Connection(vault_client).invoke(InvokeConnectionRequest(method=RequestMethod.POST, body=VALID_BODY))
+
+    def test_wrapped_body_read_timeout_raises_timed_out_error(self, mock_send, _mock_get_credentials):
+        mock_send.side_effect = requests.exceptions.ConnectionError(ReadTimeoutError(None, None, "Read timed out."))
+        with self.assertRaises(SkyflowError) as context:
+            self._invoke()
+        self.assertEqual(context.exception.message, SkyflowMessages.Error.INVOKE_CONNECTION_TIMED_OUT.value)
+
+    def test_other_connection_errors_raise_generic_failure(self, mock_send, _mock_get_credentials):
+        for error in (requests.exceptions.ConnectionError("refused"),
+                      requests.exceptions.ConnectionError(ProtocolError("reset")),
+                      requests.exceptions.ChunkedEncodingError("bad chunk")):
+            with self.subTest(error=repr(error)):
+                mock_send.side_effect = error
+                with self.assertRaises(SkyflowError) as context:
+                    self._invoke()
+                self.assertEqual(context.exception.message, SkyflowMessages.Error.INVOKE_CONNECTION_FAILED.value)
+                self.assertEqual(context.exception.http_code, SkyflowMessages.ErrorCodes.SERVER_ERROR.value)
+
+
+class _StallingBodyHandler(http.server.BaseHTTPRequestHandler):
+    """Sends headers and part of the body, then stops sending."""
+    release = None
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", "100")
+        self.end_headers()
+        self.wfile.write(b'{"partial": ')
+        self.wfile.flush()
+        self.release.wait(5)
+
+    def log_message(self, *args):
+        pass
+
+
+@patch('skyflow.vault.controller._connections.get_credentials', return_value={"api_key": "k"})
+class TestConnectionBodyStall(unittest.TestCase):
+    def setUp(self):
+        _StallingBodyHandler.release = threading.Event()
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _StallingBodyHandler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.addCleanup(_StallingBodyHandler.release.set)
+
+    def test_response_that_stalls_while_body_is_read_raises_timed_out_error(self, _mock_get_credentials):
+        url = "http://127.0.0.1:{}/".format(self.server.server_address[1])
+        prepared = requests.Request("POST", url, json=VALID_BODY).prepare()
+        vault_client = Mock()
+        vault_client.get_config.return_value = {**VAULT_CONFIG, "read_timeout": 0.3}
+        vault_client.get_bearer_token.return_value = VALID_BEARER_TOKEN
+        vault_client.get_common_skyflow_credentials.return_value = None
+
+        # The connection URL must be https; send the prepared request to the local plain-http server.
+        with patch('skyflow.vault.controller._connections.construct_invoke_connection_request', return_value=prepared):
+            with self.assertRaises(SkyflowError) as context:
+                Connection(vault_client).invoke(InvokeConnectionRequest(method=RequestMethod.POST, body=VALID_BODY))
+
+        self.assertEqual(context.exception.message, SkyflowMessages.Error.INVOKE_CONNECTION_TIMED_OUT.value)
 
 
 class TestConnection(unittest.TestCase):

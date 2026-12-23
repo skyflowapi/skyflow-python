@@ -1,5 +1,6 @@
 import base64
 import json
+import math
 import os
 from common.utils.validations import (
     validate_credentials as _common_validate_credentials,
@@ -107,12 +108,12 @@ def validate_update_vault_config(logger, config):
     return _common_validate_update_vault_config(logger, config, messages=SkyflowMessages)
 
 def validate_connection_timeouts(logger, config, connection_id):
-    """Each optional timeout of a connection config must be a positive number of seconds."""
+    """Each optional timeout of a connection config must be a positive, finite number of seconds."""
     for key in connection_timeout_keys:
         if key not in config:
             continue
         value = config.get(key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
             log_error_log(SkyflowMessages.ErrorLogs.INVALID_CONNECTION_TIMEOUT.value.format(key), logger)
             raise SkyflowError(SkyflowMessages.Error.INVALID_CONNECTION_TIMEOUT.value.format(key, connection_id),
                                invalid_input_error_code)

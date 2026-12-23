@@ -356,6 +356,41 @@ class TestDetectController(unittest.TestCase):
             ["processed-invoice.2.pdf", "processed-invoice.bin", "processed-invoice.pdf"],
         )
 
+    @unittest.skipUnless(hasattr(os, "symlink") and writer._DIR_FD_SUPPORTED, "needs symlinks and dir_fd")
+    def test_file_output_writer_ignores_directory_swapped_after_open(self):
+        parent = tempfile.mkdtemp()
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        out = os.path.join(parent, "out")
+        os.mkdir(out)
+        encoded = base64.b64encode(b"x").decode()
+        outputs = [
+            mappers.FileOutput(processed_file=encoded, processed_file_type="REDACTED_FILE", processed_file_extension=DeidentifyFileDataFormat.PDF),
+        ]
+        real_is_inside = writer._is_inside
+        moved = os.path.join(parent, "moved")
+
+        def check_then_swap(root, target):
+            result = real_is_inside(root, target)
+            if not os.path.islink(out):
+                # Right after the first check passes, replace the output directory with a symbolic
+                # link to another directory.
+                os.rename(out, moved)
+                os.symlink(outside, out)
+            return result
+
+        with unittest.mock.patch.object(writer, "_is_inside", side_effect=check_then_swap):
+            writer.write_outputs(outputs, DeidentifySourceType.BASE64, "a.pdf", out)
+
+        # The write went to the directory that was checked, through its descriptor, not through the link.
+        self.assertEqual(os.listdir(outside), [])
+        self.assertEqual(os.listdir(moved), ["processed-a.pdf"])
+
+    def test_file_output_writer_rejects_name_with_separator(self):
+        self.assertTrue(writer._has_separator("a" + os.sep + "b"))
+        self.assertFalse(writer._has_separator("processed-a.pdf"))
+
     def test_file_output_writer_known_type_ignores_missing_and_non_string_types(self):
         for value in (None, 123, "", "  ", "UNKNOWN_TYPE", "ENTITIES/../x"):
             with self.subTest(value=value):
@@ -409,13 +444,18 @@ class TestDetectController(unittest.TestCase):
         opened = []
 
         def recording_open(path, *args, **kwargs):
-            opened.append(path)
+            opened.append((path, "dir_fd" in kwargs))
             return real_open(path, *args, **kwargs)
 
         with unittest.mock.patch.object(writer.os, "open", side_effect=recording_open):
             written = writer.write_outputs(outputs, DeidentifySourceType.BASE64, "a.pdf", linked_dir)
 
-        self.assertEqual(opened, [os.path.join(os.path.realpath(real), "processed-a.pdf")])
+        resolved = os.path.realpath(real)
+        if writer._DIR_FD_SUPPORTED:
+            # The resolved directory is opened once, and the file is created relative to it.
+            self.assertEqual(opened, [(resolved, False), ("processed-a.pdf", True)])
+        else:
+            self.assertEqual(opened, [(os.path.join(resolved, "processed-a.pdf"), False)])
         self.assertEqual(written, [os.path.join(linked_dir, "processed-a.pdf")])
         with open(os.path.join(real, "processed-a.pdf"), "rb") as handle:
             self.assertEqual(handle.read(), b"x")

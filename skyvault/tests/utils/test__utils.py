@@ -89,6 +89,14 @@ class TestUtils(unittest.TestCase):
         self.assertEqual(creds, {"credentials_string": "from-environment"})
         mock_find_dotenv.assert_not_called()
 
+    @patch.dict(os.environ, {"SKYFLOW_CREDENTIALS": ""}, clear=True)
+    def test_get_credentials_empty_environment_variable_is_not_replaced_by_dotenv(self):
+        with patch("skyflow.utils._utils.dotenv.find_dotenv") as mock_find_dotenv:
+            with self.assertRaises(SkyflowError) as context:
+                get_credentials()
+        self.assertEqual(context.exception.message, SkyflowMessages.Error.INVALID_CREDENTIALS.value)
+        mock_find_dotenv.assert_not_called()
+
     def test_get_credentials_with_config_level_creds(self):
         test_creds = {"authToken": "test_token"}
         creds = get_credentials(config_level_creds=test_creds)
