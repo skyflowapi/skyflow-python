@@ -381,6 +381,35 @@ class TestValidations(unittest.TestCase):
         }
         self.assertTrue(validate_connection_config(self.logger, config))
 
+    def test_validate_connection_config_accepts_timeouts(self):
+        for validator in (validate_connection_config, validate_update_connection_config):
+            for value in (1, 90, 0.5):
+                with self.subTest(validator=validator.__name__, value=value):
+                    config = {
+                        "connection_id": "conn123",
+                        "connection_url": "https://example.com",
+                        "credentials": {"api_key": DUMMY_VALID_API_KEY},
+                        "connect_timeout": value,
+                        "read_timeout": value,
+                    }
+                    self.assertTrue(validator(self.logger, config))
+
+    def test_validate_connection_config_rejects_invalid_timeouts(self):
+        for validator in (validate_connection_config, validate_update_connection_config):
+            for key in ("connect_timeout", "read_timeout"):
+                for value in (0, -5, "30", None, True, float("nan"), float("inf"), float("-inf")):
+                    with self.subTest(validator=validator.__name__, key=key, value=value):
+                        config = {
+                            "connection_id": "conn123",
+                            "connection_url": "https://example.com",
+                            "credentials": {"api_key": DUMMY_VALID_API_KEY},
+                            key: value,
+                        }
+                        with self.assertRaises(SkyflowError) as context:
+                            validator(self.logger, config)
+                        self.assertEqual(context.exception.message,
+                                         SkyflowMessages.Error.INVALID_CONNECTION_TIMEOUT.value.format(key, "conn123"))
+
     def test_validate_connection_config_missing_url(self):
         config = {
             "connection_id": "conn123",

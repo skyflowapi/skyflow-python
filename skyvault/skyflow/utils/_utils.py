@@ -1,7 +1,6 @@
 import os
 import json
 import urllib.parse
-from dotenv import load_dotenv
 import dotenv
 import httpx
 from requests.sessions import PreparedRequest
@@ -28,16 +27,31 @@ from ..vault.connection import InvokeConnectionResponse
 from ..vault.tokens import DetokenizeResponse, TokenizeResponse
 
 invalid_input_error_code = SkyflowMessages.ErrorCodes.INVALID_INPUT.value
+SKYFLOW_CREDENTIALS_ENV = "SKYFLOW_CREDENTIALS"
+
+
+def _env_skyflow_credentials():
+    """
+    Returns SKYFLOW_CREDENTIALS from the process environment, else from the nearest .env file.
+    The .env file is only read: none of its keys are written to os.environ, so it cannot change
+    settings such as proxies or TLS verification for the rest of the host process.
+    """
+    env_value = os.getenv(SKYFLOW_CREDENTIALS_ENV)
+    if env_value is not None:
+        # Set in the environment, even to an empty string: it stays authoritative, as it did when
+        # the .env file was loaded without overriding existing variables.
+        return env_value
+    dotenv_path = dotenv.find_dotenv(usecwd=True)
+    if not dotenv_path:
+        return None
+    return dotenv.dotenv_values(dotenv_path).get(SKYFLOW_CREDENTIALS_ENV)
 
 def get_credentials(config_level_creds = None, common_skyflow_creds = None, logger = None):
     if config_level_creds is not None:
         return config_level_creds
     if common_skyflow_creds is not None:
         return common_skyflow_creds
-    dotenv_path = dotenv.find_dotenv(usecwd=True)
-    if dotenv_path:
-        load_dotenv(dotenv_path)
-    env_skyflow_credentials = os.getenv("SKYFLOW_CREDENTIALS")
+    env_skyflow_credentials = _env_skyflow_credentials()
     if env_skyflow_credentials:
         env_creds = env_skyflow_credentials.strip().replace('\n', '\\n')
         return {'credentials_string': env_creds}

@@ -1,5 +1,6 @@
 import base64
 import json
+import math
 import os
 from common.utils.validations import (
     validate_credentials as _common_validate_credentials,
@@ -20,10 +21,15 @@ from skyflow.utils.constants import (
 from skyflow.utils.logger import log_info, log_warn, log_error_log
 from skyflow.utils._helpers import is_valid_url
 
+connection_timeout_keys = [
+    OptionField.CONNECT_TIMEOUT,
+    OptionField.READ_TIMEOUT,
+]
 valid_connection_config_keys = [
-    OptionField.CONNECTION_ID, 
-    OptionField.CONNECTION_URL, 
-    ConfigField.CREDENTIALS
+    OptionField.CONNECTION_ID,
+    OptionField.CONNECTION_URL,
+    ConfigField.CREDENTIALS,
+    *connection_timeout_keys,
 ]
 valid_credentials_keys = [
     CredentialField.PATH, 
@@ -101,6 +107,17 @@ def validate_vault_config(logger, config):
 def validate_update_vault_config(logger, config):
     return _common_validate_update_vault_config(logger, config, messages=SkyflowMessages)
 
+def validate_connection_timeouts(logger, config, connection_id):
+    """Each optional timeout of a connection config must be a positive, finite number of seconds."""
+    for key in connection_timeout_keys:
+        if key not in config:
+            continue
+        value = config.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            log_error_log(SkyflowMessages.ErrorLogs.INVALID_CONNECTION_TIMEOUT.value.format(key), logger)
+            raise SkyflowError(SkyflowMessages.Error.INVALID_CONNECTION_TIMEOUT.value.format(key, connection_id),
+                               invalid_input_error_code)
+
 def validate_connection_config(logger, config):
     log_info(SkyflowMessages.Info.VALIDATING_CONNECTION_CONFIG.value, logger)
     validate_keys(logger, config, valid_connection_config_keys)
@@ -123,6 +140,7 @@ def validate_connection_config(logger, config):
         raise SkyflowError(SkyflowMessages.Error.EMPTY_CREDENTIALS.value.format(ConfigType.CONNECTION, connection_id), invalid_input_error_code)
 
     validate_credentials(logger, config.get(ConfigField.CREDENTIALS), ConfigType.CONNECTION, connection_id)
+    validate_connection_timeouts(logger, config, connection_id)
 
     return True
 
@@ -147,6 +165,7 @@ def validate_update_connection_config(logger, config):
     if ConfigField.CREDENTIALS not in config:
         raise SkyflowError(SkyflowMessages.Error.EMPTY_CREDENTIALS.value.format(ConfigType.CONNECTION, connection_id), invalid_input_error_code)
     validate_credentials(logger, config.get(ConfigField.CREDENTIALS), ConfigType.CONNECTION, connection_id)
+    validate_connection_timeouts(logger, config, connection_id)
 
     return True
 

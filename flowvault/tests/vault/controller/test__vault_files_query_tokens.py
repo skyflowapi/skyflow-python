@@ -384,6 +384,24 @@ class TestVaultUploadFiles(unittest.TestCase):
         self.assertEqual(column.upload_status, FileUploadStatus.FAILED.value)
         self.assertIn("conn reset", column.error)
 
+    def test_non_https_signed_url_marks_column_failed_without_upload(self):
+        for signed_url in ("http://storage.example/o", "file:///etc/passwd", "https:///o", "not a url",
+                           " https://storage.example/o", "https://storage.example/o\n"):
+            with self.subTest(signed_url=signed_url):
+                self.vault_client.put_signed_url.reset_mock()
+                path = self._make_file()
+                self.files_api.with_raw_response.upload_files.return_value = fake_records_raw_response([
+                    FakeFileUploadResponseObject(skyflow_id="sid", table_name="t1", data={"c": signed_url}, http_code=200),
+                ])
+
+                response = self.vault.upload_files(UploadFilesRequest(records=[UploadFilesRequestRecord(
+                    table_name="t1", columns=[UploadFilesRequestColumn(column="c", file_path=path)])]))
+
+                column = response.records[0].columns[0]
+                self.assertEqual(column.upload_status, FileUploadStatus.FAILED.value)
+                self.assertEqual(column.error, "PUT failed: the signed URL is not an https URL")
+                self.vault_client.put_signed_url.assert_not_called()
+
     def test_missing_signed_url_marks_column_skipped(self):
         path = self._make_file()
         self.files_api.with_raw_response.upload_files.return_value = fake_records_raw_response([

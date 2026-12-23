@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 from enum import Enum
 from types import SimpleNamespace
 
@@ -335,6 +336,129 @@ class TestDetectController(unittest.TestCase):
         written = writer.write_outputs(outputs, DeidentifySourceType.BASE64, "invoice.pdf", tmp)
         names = sorted(os.path.basename(path) for path in written)
         self.assertEqual(names, ["processed-entities-invoice.json", "processed-invoice.pdf"])
+
+    def test_file_output_writer_ignores_unknown_file_type_with_path_segments(self):
+        parent = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        tmp = os.path.join(parent, "out")
+        encoded = base64.b64encode(b"x").decode()
+        outputs = [
+            mappers.FileOutput(processed_file=encoded, processed_file_type="ENTITIES/../../escape", processed_file_extension=None),
+            mappers.FileOutput(processed_file=encoded, processed_file_type="REDACTED_FILE", processed_file_extension=DeidentifyFileDataFormat.PDF),
+            mappers.FileOutput(processed_file=encoded, processed_file_type="../../escape", processed_file_extension=DeidentifyFileDataFormat.PDF),
+        ]
+        written = writer.write_outputs(outputs, DeidentifySourceType.BASE64, "invoice.pdf", tmp)
+        for path in written:
+            self.assertEqual(os.path.dirname(os.path.realpath(path)), os.path.realpath(tmp))
+        self.assertEqual(sorted(os.listdir(parent)), ["out"])
+        self.assertEqual(
+            sorted(os.path.basename(path) for path in written),
+            ["processed-invoice.2.pdf", "processed-invoice.bin", "processed-invoice.pdf"],
+        )
+
+    @unittest.skipUnless(hasattr(os, "symlink") and writer._DIR_FD_SUPPORTED, "needs symlinks and dir_fd")
+    def test_file_output_writer_ignores_directory_swapped_after_open(self):
+        parent = tempfile.mkdtemp()
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        out = os.path.join(parent, "out")
+        os.mkdir(out)
+        encoded = base64.b64encode(b"x").decode()
+        outputs = [
+            mappers.FileOutput(processed_file=encoded, processed_file_type="REDACTED_FILE", processed_file_extension=DeidentifyFileDataFormat.PDF),
+        ]
+        real_is_inside = writer._is_inside
+        moved = os.path.join(parent, "moved")
+
+        def check_then_swap(root, target):
+            result = real_is_inside(root, target)
+            if not os.path.islink(out):
+                # Right after the first check passes, replace the output directory with a symbolic
+                # link to another directory.
+                os.rename(out, moved)
+                os.symlink(outside, out)
+            return result
+
+        with unittest.mock.patch.object(writer, "_is_inside", side_effect=check_then_swap):
+            writer.write_outputs(outputs, DeidentifySourceType.BASE64, "a.pdf", out)
+
+        # The write went to the directory that was checked, through its descriptor, not through the link.
+        self.assertEqual(os.listdir(outside), [])
+        self.assertEqual(os.listdir(moved), ["processed-a.pdf"])
+
+    def test_file_output_writer_rejects_name_with_separator(self):
+        self.assertTrue(writer._has_separator("a" + os.sep + "b"))
+        self.assertFalse(writer._has_separator("processed-a.pdf"))
+
+    def test_file_output_writer_known_type_ignores_missing_and_non_string_types(self):
+        for value in (None, 123, "", "  ", "UNKNOWN_TYPE", "ENTITIES/../x"):
+            with self.subTest(value=value):
+                self.assertEqual(writer._known_type(value), "")
+        self.assertEqual(writer._known_type(" entities "), "ENTITIES")
+
+    def test_file_output_writer_keeps_known_types_case_insensitive(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        encoded = base64.b64encode(b"x").decode()
+        outputs = [
+            mappers.FileOutput(processed_file=encoded, processed_file_type="object_entities", processed_file_extension=None),
+        ]
+        written = writer.write_outputs(outputs, DeidentifySourceType.BASE64, "a.pdf", tmp)
+        self.assertEqual([os.path.basename(path) for path in written], ["processed-object-entities-a.json"])
+
+    @unittest.skipUnless(hasattr(os, "symlink") and hasattr(os, "O_NOFOLLOW"), "needs symlinks")
+    def test_file_output_writer_does_not_follow_symlink_at_output_name(self):
+        tmp = tempfile.mkdtemp()
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        victim = os.path.join(outside, "victim.pdf")
+        with open(victim, "wb") as handle:
+            handle.write(b"original")
+        os.symlink(victim, os.path.join(tmp, "processed-a.pdf"))
+        outputs = [mappers.FileOutput(processed_file=base64.b64encode(b"x").decode(), processed_file_type="REDACTED_FILE", processed_file_extension=DeidentifyFileDataFormat.PDF)]
+
+        logger = unittest.mock.Mock()
+        with self.assertRaises(SkyflowError) as context:
+            writer.write_outputs(outputs, DeidentifySourceType.BASE64, "a.pdf", tmp, logger=logger)
+        self.assertEqual(
+            context.exception.message,
+            SkyflowMessages.Error.OUTPUT_PATH_OUTSIDE_DIRECTORY.value.format(os.path.join(tmp, "processed-a.pdf")),
+        )
+        logger.error.assert_called_once_with(SkyflowMessages.ErrorLogs.OUTPUT_PATH_OUTSIDE_DIRECTORY.value)
+        with open(victim, "rb") as handle:
+            self.assertEqual(handle.read(), b"original")
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symlinks")
+    def test_file_output_writer_writes_through_resolved_directory(self):
+        real = tempfile.mkdtemp()
+        links = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, real, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, links, ignore_errors=True)
+        linked_dir = os.path.join(links, "out")
+        os.symlink(real, linked_dir)
+        outputs = [mappers.FileOutput(processed_file=base64.b64encode(b"x").decode(), processed_file_type="REDACTED_FILE", processed_file_extension=DeidentifyFileDataFormat.PDF)]
+
+        real_open = os.open
+        opened = []
+
+        def recording_open(path, *args, **kwargs):
+            opened.append((path, "dir_fd" in kwargs))
+            return real_open(path, *args, **kwargs)
+
+        with unittest.mock.patch.object(writer.os, "open", side_effect=recording_open):
+            written = writer.write_outputs(outputs, DeidentifySourceType.BASE64, "a.pdf", linked_dir)
+
+        resolved = os.path.realpath(real)
+        if writer._DIR_FD_SUPPORTED:
+            # The resolved directory is opened once, and the file is created relative to it.
+            self.assertEqual(opened, [(resolved, False), ("processed-a.pdf", True)])
+        else:
+            self.assertEqual(opened, [(os.path.join(resolved, "processed-a.pdf"), False)])
+        self.assertEqual(written, [os.path.join(linked_dir, "processed-a.pdf")])
+        with open(os.path.join(real, "processed-a.pdf"), "rb") as handle:
+            self.assertEqual(handle.read(), b"x")
 
     def test_file_output_writer_skips_presigned(self):
         outputs = [mappers.FileOutput(processed_file="http://x", processed_file_type="REDACTED_FILE", processed_file_extension=DeidentifyFileDataFormat.PDF)]
