@@ -121,7 +121,9 @@ class TestConnectionErrorsHideTheRequestUrl(unittest.TestCase):
                     Connection(vault_client).invoke(InvokeConnectionRequest(method=RequestMethod.POST, body=VALID_BODY))
                 self.assertIsNone(context.exception.__cause__)
                 self.assertTrue(context.exception.__suppress_context__)
-                trace = "".join(traceback.format_exception(context.exception))
+                exc = context.exception
+                # The three-argument form: the one-argument form needs Python 3.10, and the SDK supports 3.9.
+                trace = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
                 self.assertNotIn("4111111111111111", trace)
 
 
