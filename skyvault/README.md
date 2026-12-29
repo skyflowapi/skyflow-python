@@ -973,6 +973,8 @@ The SDK accepts one of several types of credentials object.
 5. **Environment variables**
    If no credentials are explicitly provided, the SDK automatically looks for the SKYFLOW_CREDENTIALS environment variable. Use to avoid hardcoding credentials in source code. This variable must return an object like one of the examples above.
 
+   If `SKYFLOW_CREDENTIALS` isn't set in the environment, the SDK reads it from the nearest `.env` file, searching from the working directory upward. The file is only read: the SDK doesn't load it into `os.environ`, so its other keys don't affect your process. The first value found is used for the rest of the process. A `SKYFLOW_CREDENTIALS` environment variable, even an empty one, always takes precedence.
+
 > [!NOTE]
 > Only one type of credential can be used at a time. If multiple credentials are provided, the last one added will take precedence.
 

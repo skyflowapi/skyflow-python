@@ -505,6 +505,11 @@ class SkyflowMessages:
         BAD_REQUEST = "Bad Request"
 
     class Warning(Enum):
+        DOTENV_KEYS_NOT_LOADED = (
+            f"{WARN}: [{error_prefix}] The SDK no longer loads .env files into the environment. "
+            "It reads only SKYFLOW_CREDENTIALS from {}, so these keys are not set: {}. "
+            "If your app needs them, load the file yourself, for example with dotenv.load_dotenv()."
+        )
         DETOKENIZE_REDACTION_KEY_DEPRECATED = (
             f"{WARN}: [{error_prefix}] 'redaction' key in detokenize data is deprecated and will be removed in a future version. Use 'redaction_type' instead."
         )

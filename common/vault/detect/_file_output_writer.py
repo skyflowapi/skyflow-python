@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 
 from common.errors import SkyflowError
 from common.utils import SkyflowMessages
@@ -8,8 +9,7 @@ from common.utils.logger import log_error_log
 from ._constants import (
     DATA_SOURCE_BASE64,
     PROCESSED_FILE_PREFIX,
-    ENTITY_FILE_TYPES,
-    KNOWN_PROCESSED_FILE_TYPES,
+    ENTITIES_TYPE_TOKEN,
     ENTITIES_EXTENSION,
     BINARY_EXTENSION,
     DEFAULT_OUTPUT_BASE_NAME,
@@ -27,6 +27,10 @@ _FILE_MODE = 0o666
 # check cannot redirect a write. Elsewhere (Windows) files are opened through the resolved path.
 _DIR_FD_SUPPORTED = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
 _DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW
+# A processed file type may appear in an output name only if it is made of these characters, the same
+# rule as the Java SDK. Types the API adds later still name their files; '.', separators and '..' never
+# reach a name.
+_SAFE_TYPE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def write_outputs(outputs, output_type, input_file_name, output_directory, logger=None):
@@ -114,12 +118,12 @@ def _strip_extension(file_name):
     return base or DEFAULT_OUTPUT_BASE_NAME
 
 
-def _known_type(processed_file_type):
-    """Returns the type in upper case if the Detect API defines it, otherwise an empty string."""
+def _safe_type(processed_file_type):
+    """Returns the trimmed type if it is safe to use in a file name, otherwise an empty string."""
     if not isinstance(processed_file_type, str):
         return ""
-    file_type = processed_file_type.strip().upper()
-    return file_type if file_type in KNOWN_PROCESSED_FILE_TYPES else ""
+    file_type = processed_file_type.strip()
+    return file_type if _SAFE_TYPE.fullmatch(file_type) else ""
 
 
 def _has_separator(name):
@@ -134,8 +138,8 @@ def _is_inside(root, target):
 
 
 def _file_name(base, output, used):
-    file_type = _known_type(output.processed_file_type)
-    is_entities = file_type in ENTITY_FILE_TYPES
+    file_type = _safe_type(output.processed_file_type)
+    is_entities = ENTITIES_TYPE_TOKEN in file_type.upper()
     if output.processed_file_extension is not None:
         extension = output.processed_file_extension.value
     elif is_entities:

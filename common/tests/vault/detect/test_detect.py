@@ -337,7 +337,7 @@ class TestDetectController(unittest.TestCase):
         names = sorted(os.path.basename(path) for path in written)
         self.assertEqual(names, ["processed-entities-invoice.json", "processed-invoice.pdf"])
 
-    def test_file_output_writer_ignores_unknown_file_type_with_path_segments(self):
+    def test_file_output_writer_ignores_file_type_with_path_segments(self):
         parent = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
         tmp = os.path.join(parent, "out")
@@ -391,11 +391,32 @@ class TestDetectController(unittest.TestCase):
         self.assertTrue(writer._has_separator("a" + os.sep + "b"))
         self.assertFalse(writer._has_separator("processed-a.pdf"))
 
-    def test_file_output_writer_known_type_ignores_missing_and_non_string_types(self):
-        for value in (None, 123, "", "  ", "UNKNOWN_TYPE", "ENTITIES/../x"):
+    def test_file_output_writer_safe_type_ignores_missing_non_string_and_unsafe_types(self):
+        for value in (None, 123, "", "  ", "ENTITIES/../x", "..", "a.b", "a b", "a\\b", "t\u00e9st", "a\x00"):
             with self.subTest(value=value):
-                self.assertEqual(writer._known_type(value), "")
-        self.assertEqual(writer._known_type(" entities "), "ENTITIES")
+                self.assertEqual(writer._safe_type(value), "")
+
+    def test_file_output_writer_safe_type_keeps_letters_digits_underscore_and_dash(self):
+        for value, expected in ((" entities ", "entities"), ("NEW_TYPE-2", "NEW_TYPE-2"), ("x", "x")):
+            with self.subTest(value=value):
+                self.assertEqual(writer._safe_type(value), expected)
+
+    def test_file_output_writer_names_new_types_from_the_api(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        encoded = base64.b64encode(b"x").decode()
+        outputs = [
+            mappers.FileOutput(processed_file=encoded, processed_file_type="REDACTED_FILE", processed_file_extension=DeidentifyFileDataFormat.PDF),
+            # A type the SDK doesn't know yet still names a second output with the same extension.
+            mappers.FileOutput(processed_file=encoded, processed_file_type="REDACTED_PREVIEW", processed_file_extension=DeidentifyFileDataFormat.PDF),
+            # A new entity type is written as an entities file.
+            mappers.FileOutput(processed_file=encoded, processed_file_type="AUDIO_ENTITIES", processed_file_extension=None),
+        ]
+        written = writer.write_outputs(outputs, DeidentifySourceType.BASE64, "a.pdf", tmp)
+        self.assertEqual(
+            [os.path.basename(path) for path in written],
+            ["processed-a.pdf", "processed-a.redacted_preview.pdf", "processed-audio-entities-a.json"],
+        )
 
     def test_file_output_writer_keeps_known_types_case_insensitive(self):
         tmp = tempfile.mkdtemp()
