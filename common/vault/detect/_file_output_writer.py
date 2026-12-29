@@ -26,7 +26,9 @@ _FILE_MODE = 0o666
 # that descriptor, so replacing the directory or one of its parents with a symbolic link after the
 # check cannot redirect a write. Elsewhere (Windows) files are opened through the resolved path.
 _DIR_FD_SUPPORTED = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
-_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW
+# O_PATH (Linux) opens the directory without needing permission to list it, so a write-only output
+# directory still gets a descriptor. Elsewhere such a directory falls back to path-based writes.
+_DIR_FLAGS = getattr(os, "O_PATH", os.O_RDONLY) | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW
 # A processed file type may appear in an output name only if it is made of these characters, the same
 # rule as the Java SDK. Types the API adds later still name their files; '.', separators and '..' never
 # reach a name.
@@ -51,6 +53,10 @@ def write_outputs(outputs, output_type, input_file_name, output_directory, logge
                     None,
                 )
 
+    if not any(output.processed_file is not None for output in outputs):
+        # Nothing to write: don't open the directory, which may not be readable.
+        return []
+
     root = os.path.realpath(directory if directory is not None else os.curdir)
     dir_fd = _open_directory(root, directory or root)
     try:
@@ -65,6 +71,10 @@ def _open_directory(root, display_path):
         return None
     try:
         return os.open(root, _DIR_FLAGS)
+    except PermissionError:
+        # The directory can be written but not opened: write through the resolved path instead,
+        # still checked to stay inside it and without following a link at the file name.
+        return None
     except OSError:
         raise SkyflowError(
             SkyflowMessages.Error.FAILED_TO_WRITE_OUTPUT_FILE.value.format(display_path),

@@ -889,6 +889,8 @@ connection_config = {
 
 A call that times out raises a `SkyflowError` with the message "Invoke Connection operation timed out" and the same error code (500) as any other failed connection call.
 
+**Redirects.** A connection call follows a redirect only to an `https` URL on the connection's own host, so the bearer token and request body are never sent to another host or over plain `http`. Any other redirect is not followed: the call raises a `SkyflowError` whose error code is the redirect's status code, for example 307.
+
 #### Construct an invoke connection request
 
 ```python
@@ -1143,7 +1145,7 @@ skyflow_client = (
 
 **Configuration mutation is not concurrency-safe.** Methods that change client configuration at runtime — `add_vault_config`, `update_vault_config`, `remove_vault_config`, the `*_connection_config` methods, and `update_skyflow_credentials` — mutate shared client state without locking. Perform configuration changes during setup, not concurrently with in-flight requests from other threads. Once configured, reusing the built client to issue operations is the intended usage pattern.
 
-**Timeouts and retries.** Vault and Detect calls use a 60 second timeout, and connection calls use 60 second connect and read timeouts that you can change per connection (see [Invoke a connection](#invoke-a-connection)). The SDK does not retry automatically. If you need other timeout or retry guarantees, wrap your SDK calls with your own timeout/retry logic at the application layer.
+**Timeouts and retries.** Vault and Detect calls use a 60 second timeout, and connection calls use 60 second connect and read timeouts that you can change per connection (see [Invoke a connection](#invoke-a-connection)). Vault and Detect calls are retried automatically, up to 2 more times with backoff, when the server returns 408, 409, 429 or a 5xx status, or when the connection fails or closes before a response arrives. A request that is retried, or that timed out, may already have completed on the server, so a retried insert can create duplicate records: use `upsert` where you can, and check before you send a payment or insert again. Connection calls are not retried. If you need other timeout or retry guarantees, wrap your SDK calls with your own timeout/retry logic at the application layer.
 
 ## Error handling
 

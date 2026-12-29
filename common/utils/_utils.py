@@ -8,8 +8,9 @@ import dotenv.main
 from common.errors import SkyflowError
 from . import SkyflowMessages
 from .constants import PROTOCOL, ApiKey
-from .enums import Env, EnvUrls
+from .enums import Env, EnvUrls, LogLevel
 from .logger import log_error_log, log_warn
+from .logger import _log_helpers
 
 invalid_input_error_code = SkyflowMessages.ErrorCodes.INVALID_INPUT.value
 SKYFLOW_CREDENTIALS_ENV = "SKYFLOW_CREDENTIALS"
@@ -21,8 +22,15 @@ SKYFLOW_CREDENTIALS_ENV = "SKYFLOW_CREDENTIALS"
 _dotenv_credentials = None
 _dotenv_credentials_lock = threading.Lock()
 # Whether the .env file has been checked for keys that earlier releases loaded into os.environ. The
-# check runs once per process, and only for this release, to warn apps that relied on it.
+# check runs once per process, and only for this release, to warn apps that relied on it. It runs
+# only for a logger that shows warnings, so a client at the default ERROR level doesn't use it up
+# (or parse the file) before a client set to WARN can show it.
 _dotenv_keys_checked = False
+# Values of PYTHON_DOTENV_DISABLED that turn .env reading off, as python-dotenv's load_dotenv() reads it.
+_DOTENV_DISABLED_ENV = "PYTHON_DOTENV_DISABLED"
+_DOTENV_DISABLED_VALUES = frozenset({"1", "true", "t", "yes", "y"})
+# load_dotenv() always read the file as UTF-8, whatever the platform's default encoding.
+_DOTENV_ENCODING = "utf-8"
 
 
 def _env_skyflow_credentials(logger=None):
@@ -44,7 +52,13 @@ def _env_skyflow_credentials(logger=None):
         return _dotenv_credentials
 
 
+def _dotenv_disabled():
+    return os.environ.get(_DOTENV_DISABLED_ENV, "").casefold() in _DOTENV_DISABLED_VALUES
+
+
 def _read_dotenv_credentials():
+    if _dotenv_disabled():
+        return None
     dotenv_path = dotenv.find_dotenv(usecwd=True)
     if not dotenv_path:
         return None
@@ -54,7 +68,15 @@ def _read_dotenv_credentials():
 
 
 def _read_dotenv_values(dotenv_path):
-    return dotenv.main.DotEnv(dotenv_path, override=False).dict()
+    return dotenv.main.DotEnv(dotenv_path, override=False, encoding=_DOTENV_ENCODING).dict()
+
+
+def _shows_warnings(logger):
+    """True if log_warn(message, logger) would print: the logger's level, else the client-wide one."""
+    level = getattr(logger, "current_level", None) if logger else None
+    if level is None:
+        level = _log_helpers._active_log_level
+    return level.value <= LogLevel.WARN.value
 
 
 def _warn_once_about_unloaded_dotenv_keys(logger=None):
@@ -64,6 +86,8 @@ def _warn_once_about_unloaded_dotenv_keys(logger=None):
     Only key names are logged, never values.
     """
     global _dotenv_keys_checked
+    if not _shows_warnings(logger) or _dotenv_disabled():
+        return
     with _dotenv_credentials_lock:
         if _dotenv_keys_checked:
             return

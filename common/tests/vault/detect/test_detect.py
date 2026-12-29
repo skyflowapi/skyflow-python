@@ -387,6 +387,48 @@ class TestDetectController(unittest.TestCase):
         self.assertEqual(os.listdir(outside), [])
         self.assertEqual(os.listdir(moved), ["processed-a.pdf"])
 
+    def _permission_directory(self, mode):
+        if os.name != "posix" or os.geteuid() == 0:
+            self.skipTest("needs POSIX permissions and a non-root user")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        out = os.path.join(tmp, "out")
+        os.mkdir(out)
+        os.chmod(out, mode)
+        self.addCleanup(os.chmod, out, 0o700)
+        return out
+
+    def test_file_output_writer_writes_to_a_write_only_directory(self):
+        out = self._permission_directory(0o300)
+        encoded = base64.b64encode(b"x").decode()
+        outputs = [mappers.FileOutput(processed_file=encoded, processed_file_type="REDACTED_FILE", processed_file_extension=DeidentifyFileDataFormat.PDF)]
+        # With O_PATH where the platform has it, and with the path-based fallback where it doesn't.
+        for flags in (writer._DIR_FLAGS, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)):
+            with self.subTest(flags=flags), unittest.mock.patch.object(writer, "_DIR_FLAGS", flags):
+                written = writer.write_outputs(outputs, DeidentifySourceType.BASE64, "a.pdf", out)
+                self.assertEqual(written, [os.path.join(out, "processed-a.pdf")])
+                os.chmod(out, 0o700)
+                with open(written[0], "rb") as handle:
+                    self.assertEqual(handle.read(), b"x")
+                os.remove(written[0])
+                os.chmod(out, 0o300)
+
+    def test_file_output_writer_with_nothing_to_write_does_not_open_the_directory(self):
+        out = self._permission_directory(0o000)
+        outputs = [mappers.FileOutput(processed_file=None, processed_file_type="REDACTED_FILE", processed_file_extension=DeidentifyFileDataFormat.PDF)]
+        with unittest.mock.patch.object(writer, "_open_directory") as mock_open_directory:
+            self.assertEqual(writer.write_outputs(outputs, DeidentifySourceType.BASE64, "a.pdf", out), [])
+        mock_open_directory.assert_not_called()
+
+    def test_file_output_writer_other_directory_open_errors_still_fail(self):
+        if not writer._DIR_FD_SUPPORTED:
+            self.skipTest("needs dir_fd")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        with unittest.mock.patch.object(writer.os, "open", side_effect=FileNotFoundError):
+            with self.assertRaises(SkyflowError):
+                writer._open_directory(tmp, tmp)
+
     def test_file_output_writer_rejects_name_with_separator(self):
         self.assertTrue(writer._has_separator("a" + os.sep + "b"))
         self.assertFalse(writer._has_separator("processed-a.pdf"))

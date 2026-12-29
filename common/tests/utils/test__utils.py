@@ -2,13 +2,16 @@ import os
 import shutil
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import dotenv
 
 import common.utils._utils as utils_module
+import common.utils.logger._log_helpers as log_helpers_module
 from common.errors import SkyflowError
 from common.utils import SkyflowMessages
+from common.utils.enums import LogLevel
 from common.utils._utils import get_credentials
 
 FIND_DOTENV = "common.utils._utils.dotenv.find_dotenv"
@@ -120,12 +123,70 @@ class TestGetCredentialsEnvironmentFallback(unittest.TestCase):
                     self.assertEqual(get_credentials(), {"credentials_string": expected})
 
 
+class TestDotenvReading(unittest.TestCase):
+    def setUp(self):
+        for name, value in (("_dotenv_credentials", None), ("_dotenv_keys_checked", True)):
+            state = patch.object(utils_module, name, value)
+            state.start()
+            self.addCleanup(state.stop)
+
+    def _write_dotenv(self, content):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        path = os.path.join(directory, ".env")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        return path
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_reads_utf8_when_the_platform_default_is_not_utf8(self):
+        dotenv_file = self._write_dotenv("# Configuración\nSKYFLOW_CREDENTIALS=from-dotenv\n")
+        real_open = open
+
+        def open_with_windows_default(file, mode="r", *args, encoding=None, **kwargs):
+            # Simulates a platform whose default text encoding isn't UTF-8.
+            if "b" not in mode and encoding is None:
+                encoding = "ascii"
+            return real_open(file, mode, *args, encoding=encoding, **kwargs)
+
+        with patch(FIND_DOTENV, return_value=dotenv_file), \
+                patch("builtins.open", side_effect=open_with_windows_default):
+            self.assertEqual(get_credentials(), {"credentials_string": "from-dotenv"})
+
+    def test_python_dotenv_disabled_skips_the_file(self):
+        dotenv_file = self._write_dotenv("SKYFLOW_CREDENTIALS=from-dotenv\n")
+        for value in ("1", "true", "True", "YES", "y", "t"):
+            with self.subTest(value=value), \
+                    patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": value}, clear=True), \
+                    patch(FIND_DOTENV, return_value=dotenv_file) as mock_find_dotenv:
+                with self.assertRaises(SkyflowError):
+                    get_credentials()
+                mock_find_dotenv.assert_not_called()
+
+    def test_python_dotenv_disabled_with_other_values_still_reads_the_file(self):
+        dotenv_file = self._write_dotenv("SKYFLOW_CREDENTIALS=from-dotenv\n")
+        for value in ("", "0", "false", "no"):
+            with self.subTest(value=value), \
+                    patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": value}, clear=True), \
+                    patch.object(utils_module, "_dotenv_credentials", None), \
+                    patch(FIND_DOTENV, return_value=dotenv_file):
+                self.assertEqual(get_credentials(), {"credentials_string": "from-dotenv"})
+
+
+WARN_LOGGER = SimpleNamespace(current_level=LogLevel.WARN)
+ERROR_LOGGER = SimpleNamespace(current_level=LogLevel.ERROR)
+
+
 class TestDotenvKeysWarning(unittest.TestCase):
     def setUp(self):
         for name, value in (("_dotenv_credentials", None), ("_dotenv_keys_checked", False)):
             state = patch.object(utils_module, name, value)
             state.start()
             self.addCleanup(state.stop)
+        # Without a logger, the client-wide level decides. Most tests run at WARN so the warning shows.
+        level = patch.object(log_helpers_module, "_active_log_level", LogLevel.WARN)
+        level.start()
+        self.addCleanup(level.stop)
         log = patch("common.utils._utils.log_warn")
         self.mock_log = log.start()
         self.addCleanup(log.stop)
@@ -144,14 +205,13 @@ class TestDotenvKeysWarning(unittest.TestCase):
             "SKYFLOW_CREDENTIALS=creds\nHTTPS_PROXY=secret-proxy\nAPP_DB_URL=secret-db\n"
             "ALREADY_SET=y\nNO_VALUE\n"
         )
-        logger = object()
         with patch(FIND_DOTENV, return_value=dotenv_file):
-            get_credentials(logger=logger)
-            get_credentials(logger=logger)
+            get_credentials(logger=WARN_LOGGER)
+            get_credentials(logger=WARN_LOGGER)
 
         self.mock_log.assert_called_once()
         message = self.mock_log.call_args.args[0]
-        self.assertIs(self.mock_log.call_args.kwargs["logger"], logger)
+        self.assertIs(self.mock_log.call_args.kwargs["logger"], WARN_LOGGER)
         self.assertIn(dotenv_file, message)
         self.assertIn("APP_DB_URL, HTTPS_PROXY.", message)
         for absent in ("SKYFLOW_CREDENTIALS,", "ALREADY_SET", "NO_VALUE", "secret"):
@@ -178,6 +238,36 @@ class TestDotenvKeysWarning(unittest.TestCase):
         with patch(FIND_DOTENV, return_value="/x"), \
                 patch("common.utils._utils._read_dotenv_values", side_effect=OSError):
             self.assertEqual(get_credentials(), {"credentials_string": "creds"})
+        self.mock_log.assert_not_called()
+
+    @patch.dict(os.environ, {"SKYFLOW_CREDENTIALS": "creds"}, clear=True)
+    def test_client_that_hides_warnings_neither_reads_the_file_nor_uses_up_the_warning(self):
+        dotenv_file = self._write_dotenv("HTTPS_PROXY=p\n")
+        with patch(FIND_DOTENV, return_value=dotenv_file) as mock_find_dotenv:
+            get_credentials(logger=ERROR_LOGGER)
+            mock_find_dotenv.assert_not_called()
+            self.mock_log.assert_not_called()
+            # A later client set to WARN still gets it.
+            get_credentials(logger=WARN_LOGGER)
+        self.mock_log.assert_called_once()
+        self.assertIs(self.mock_log.call_args.kwargs["logger"], WARN_LOGGER)
+
+    @patch.dict(os.environ, {"SKYFLOW_CREDENTIALS": "creds"}, clear=True)
+    def test_without_a_logger_the_client_wide_level_decides(self):
+        dotenv_file = self._write_dotenv("HTTPS_PROXY=p\n")
+        with patch(FIND_DOTENV, return_value=dotenv_file), \
+                patch.object(log_helpers_module, "_active_log_level", LogLevel.ERROR):
+            get_credentials()
+        self.mock_log.assert_not_called()
+        with patch(FIND_DOTENV, return_value=dotenv_file):
+            get_credentials()
+        self.mock_log.assert_called_once()
+
+    @patch.dict(os.environ, {"SKYFLOW_CREDENTIALS": "creds", "PYTHON_DOTENV_DISABLED": "1"}, clear=True)
+    def test_no_warning_when_python_dotenv_disabled(self):
+        with patch(FIND_DOTENV, return_value=self._write_dotenv("HTTPS_PROXY=p\n")) as mock_find_dotenv:
+            get_credentials(logger=WARN_LOGGER)
+        mock_find_dotenv.assert_not_called()
         self.mock_log.assert_not_called()
 
     def test_no_check_when_credentials_are_passed_in(self):

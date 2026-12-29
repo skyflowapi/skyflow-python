@@ -127,6 +127,7 @@ class SkyflowMessages:
         TOKENIZE_FAILED = f"{error_prefix} Tokenize operation failed."
         INVOKE_CONNECTION_FAILED = f"{error_prefix} Invoke Connection operation failed."
         INVOKE_CONNECTION_TIMED_OUT = f"{error_prefix} Invoke Connection operation timed out. If the connection is expected to be slow, set a larger 'connect_timeout' or 'read_timeout' in the connection config."
+        INVOKE_CONNECTION_REDIRECT_NOT_FOLLOWED = f"{error_prefix} Invoke Connection operation failed. The server returned a redirect (status code {{}}) to a URL that isn't https on the connection's host, so it was not followed."
         INVALID_CONNECTION_TIMEOUT = f"{error_prefix} Initialization failed. Invalid {{}} for connection with id {{}}. Specify a positive number of seconds."
 
         INVALID_IDS_TYPE = f"{error_prefix} Validation error. 'ids' has a value of type {{}}. Specify 'ids' as list."
