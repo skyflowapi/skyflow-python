@@ -1,7 +1,9 @@
 import json
+import traceback
 import unittest
 from unittest.mock import Mock, patch, MagicMock
 import requests
+from urllib3.exceptions import ProtocolError
 from skyflow.error import SkyflowError
 from skyflow.utils import SkyflowMessages, parse_invoke_connection_response
 from skyflow.utils._utils import get_data_from_content_type, construct_invoke_connection_request
@@ -27,6 +29,52 @@ INVALID_BODY = "invalid_body"
 FAILURE_STATUS_CODE = 400
 ERROR_RESPONSE_CONTENT = '"message": "Invalid Request"'
 ERROR_FROM_CLIENT_RESPONSE_CONTENT = b'{"error": {"message": "Invalid Request"}}'
+
+@patch('skyflow.vault.controller._connections.get_credentials', return_value={"api_key": "k"})
+@patch('requests.Session.send')
+class TestConnectionErrors(unittest.TestCase):
+    def _invoke(self):
+        vault_client = Mock()
+        vault_client.get_config.return_value = VAULT_CONFIG
+        vault_client.get_bearer_token.return_value = VALID_BEARER_TOKEN
+        vault_client.get_common_skyflow_credentials.return_value = None
+        return Connection(vault_client).invoke(InvokeConnectionRequest(method=RequestMethod.POST, body=VALID_BODY))
+
+    def test_connection_errors_raise_generic_failure(self, mock_send, _mock_get_credentials):
+        for error in (requests.exceptions.ConnectionError("refused"),
+                      requests.exceptions.ConnectionError(ProtocolError("reset")),
+                      requests.exceptions.ChunkedEncodingError("bad chunk")):
+            with self.subTest(error=repr(error)):
+                mock_send.side_effect = error
+                with self.assertRaises(SkyflowError) as context:
+                    self._invoke()
+                self.assertEqual(context.exception.message, SkyflowMessages.Error.INVOKE_CONNECTION_FAILED.value)
+                self.assertEqual(context.exception.http_code, SkyflowMessages.ErrorCodes.SERVER_ERROR.value)
+
+
+@patch('skyflow.vault.controller._connections.get_credentials', return_value={"api_key": "k"})
+@patch('requests.Session.send')
+class TestConnectionErrorsHideTheRequestUrl(unittest.TestCase):
+    def test_skyflow_error_does_not_chain_the_requests_exception(self, mock_send, _mock_get_credentials):
+        url_with_card = "https://connection_url/4111111111111111"
+        for error in (requests.exceptions.ReadTimeout(url_with_card),
+                      requests.exceptions.ConnectionError(url_with_card),
+                      ValueError(url_with_card)):
+            with self.subTest(error=type(error).__name__):
+                mock_send.side_effect = error
+                vault_client = Mock()
+                vault_client.get_config.return_value = VAULT_CONFIG
+                vault_client.get_bearer_token.return_value = VALID_BEARER_TOKEN
+                vault_client.get_common_skyflow_credentials.return_value = None
+                with self.assertRaises(SkyflowError) as context:
+                    Connection(vault_client).invoke(InvokeConnectionRequest(method=RequestMethod.POST, body=VALID_BODY))
+                self.assertIsNone(context.exception.__cause__)
+                self.assertTrue(context.exception.__suppress_context__)
+                exc = context.exception
+                # The three-argument form: the one-argument form needs Python 3.10, and the SDK supports 3.9.
+                trace = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+                self.assertNotIn("4111111111111111", trace)
+
 
 class TestConnection(unittest.TestCase):
     def setUp(self):

@@ -30,6 +30,11 @@ class TestVaultClientFileAndQueryApis(unittest.TestCase):
         self.assertEqual(kwargs["content"], b"bytes")
         self.assertEqual(kwargs["headers"], {"content-type": "application/pdf"})
 
+    def test_upload_client_does_not_follow_redirects(self):
+        self.vault_client.initialize_api_client("https://vault.example", "token")
+        self.addCleanup(self.vault_client.close)
+        self.assertFalse(self.vault_client._sync_upload_client.follow_redirects)
+
     def test_put_signed_url_without_content_type_sends_empty_headers(self):
         http_client = MagicMock()
         self.vault_client._sync_upload_client = http_client

@@ -35,12 +35,16 @@ class Connection:
 
         try:
             response = session.send(invoke_connection_request)
-            session.close()
             invoke_connection_response = parse_invoke_connection_response(response)
             return invoke_connection_response
 
+        # The SkyflowError below is raised "from None": the requests exception it replaces names the
+        # full URL, which can carry card data in its path or query, and would otherwise be printed in
+        # the traceback as the error's context.
         except Exception as e:
             log_error_log(SkyflowMessages.ErrorLogs.INVOKE_CONNECTION_REQUEST_REJECTED.value, self.__vault_client.get_logger())
             if isinstance(e, SkyflowError): raise e
             raise SkyflowError(SkyflowMessages.Error.INVOKE_CONNECTION_FAILED.value,
-                               SkyflowMessages.ErrorCodes.SERVER_ERROR.value)
+                               SkyflowMessages.ErrorCodes.SERVER_ERROR.value) from None
+        finally:
+            session.close()
