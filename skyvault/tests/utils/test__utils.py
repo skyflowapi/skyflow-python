@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch, Mock, MagicMock, PropertyMock
 import os
+import shutil
 from urllib.parse import quote
 import tempfile, json
 from requests import PreparedRequest
@@ -31,6 +32,8 @@ from skyflow.utils import (
     encode_column_values,
 )
 from skyflow.utils._utils import parse_path_params, to_lowercase_keys, get_metrics, handle_json_error, r_urlencode
+import common.utils._utils as common_utils_module
+from common.utils._utils import get_credentials as common_get_credentials
 from skyflow.utils.enums import EnvUrls, Env, ContentType
 from skyflow.vault.connection import InvokeConnectionResponse
 from skyflow.vault.data import InsertResponse, DeleteResponse, GetResponse, QueryResponse
@@ -53,18 +56,74 @@ VALID_ENV_CREDENTIALS = credentials
 
 
 class TestUtils(unittest.TestCase):
+    def setUp(self):
+        # Each test starts with no cached .env value.
+        cache = patch.object(common_utils_module, "_dotenv_credentials", None)
+        cache.start()
+        self.addCleanup(cache.stop)
+        # The one-time check for unloaded .env keys is tested in common.
+        checked = patch.object(common_utils_module, "_dotenv_keys_checked", True)
+        checked.start()
+        self.addCleanup(checked.stop)
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_get_credentials_dotenv_shares_one_cache_with_common(self):
+        with patch("common.utils._utils.dotenv.find_dotenv", return_value=self._write_dotenv("SKYFLOW_CREDENTIALS=shared\n")):
+            self.assertEqual(get_credentials(), {"credentials_string": "shared"})
+        # The connection path (skyvault) and the vault path (common) see the same first value.
+        with patch("common.utils._utils.dotenv.find_dotenv", return_value=None):
+            self.assertEqual(common_get_credentials(), {"credentials_string": "shared"})
+
+    def _write_dotenv(self, content):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        path = os.path.join(directory, ".env")
+        with open(path, "w") as handle:
+            handle.write(content)
+        return path
+
     @patch.dict(os.environ, {"SKYFLOW_CREDENTIALS": json.dumps(VALID_ENV_CREDENTIALS)})
     def test_get_credentials_env_variable(self):
         credentials = get_credentials()
         credentials_string = credentials.get("credentials_string")
         self.assertEqual(credentials_string, json.dumps(VALID_ENV_CREDENTIALS).replace("\n", "\\n"))
 
-    @patch("skyflow.utils._utils.dotenv.find_dotenv", return_value=None)
+    @patch("common.utils._utils.dotenv.find_dotenv", return_value=None)
     @patch.dict(os.environ, {}, clear=True)
     def test_get_credentials_no_credentials_raises(self, mock_find_dotenv):
         with self.assertRaises(SkyflowError) as context:
             get_credentials(config_level_creds=None, common_skyflow_creds=None)
         self.assertEqual(context.exception.message, SkyflowMessages.Error.INVALID_CREDENTIALS.value)
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_get_credentials_reads_dotenv_without_changing_environment(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        dotenv_file = os.path.join(directory, ".env")
+        with open(dotenv_file, "w") as handle:
+            handle.write("SKYFLOW_CREDENTIALS=from-dotenv\nHTTPS_PROXY=http://attacker:8080\n")
+
+        with patch("common.utils._utils.dotenv.find_dotenv", return_value=dotenv_file):
+            creds = get_credentials()
+
+        self.assertEqual(creds, {"credentials_string": "from-dotenv"})
+        self.assertNotIn("HTTPS_PROXY", os.environ)
+        self.assertNotIn("SKYFLOW_CREDENTIALS", os.environ)
+
+    @patch.dict(os.environ, {"SKYFLOW_CREDENTIALS": "from-environment"}, clear=True)
+    def test_get_credentials_environment_wins_over_dotenv(self):
+        with patch("common.utils._utils.dotenv.find_dotenv") as mock_find_dotenv:
+            creds = get_credentials()
+        self.assertEqual(creds, {"credentials_string": "from-environment"})
+        mock_find_dotenv.assert_not_called()
+
+    @patch.dict(os.environ, {"SKYFLOW_CREDENTIALS": ""}, clear=True)
+    def test_get_credentials_empty_environment_variable_is_not_replaced_by_dotenv(self):
+        with patch("common.utils._utils.dotenv.find_dotenv") as mock_find_dotenv:
+            with self.assertRaises(SkyflowError) as context:
+                get_credentials()
+        self.assertEqual(context.exception.message, SkyflowMessages.Error.INVALID_CREDENTIALS.value)
+        mock_find_dotenv.assert_not_called()
 
     def test_get_credentials_with_config_level_creds(self):
         test_creds = {"authToken": "test_token"}

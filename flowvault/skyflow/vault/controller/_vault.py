@@ -4,6 +4,8 @@ import mimetypes
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import httpx
+
 from common.errors import SkyflowError
 from common.utils import SkyflowMessages as CommonMessages
 from common.utils.constants import SKY_META_DATA_HEADER
@@ -93,6 +95,10 @@ OPERATION_GET_TOKENS = "GET_TOKENS"
 OPERATION_UPLOAD_FILES = "UPLOAD_FILES"
 OPERATION_DELETE_FILES = "DELETE_FILES"
 FILE_PUT_FAILED_MESSAGE = "PUT failed: {}"
+# Matches the Go SDK. Neither message quotes the URL: a signed URL is a write credential.
+INVALID_SIGNED_URL_MESSAGE = "PUT failed: the signed URL is not an https URL"
+INVALID_SIGNED_URL_LOG = "Signed URL for column {} is not a valid https URL. File was not uploaded."
+HTTPS_SCHEME = "https"
 STATUS_KEY = "status"
 DEFAULT_UPLOAD_CONCURRENCY = 5
 SOURCE_KIND_PATH = "path"
@@ -101,6 +107,21 @@ SOURCE_KIND_FILE_OBJECT = "file_object"
 INVALID_INPUT_ERROR_CODE = CommonMessages.ErrorCodes.INVALID_INPUT.value
 HTTP_STATUS_OK = 200
 HTTP_STATUS_MULTIPLE_CHOICES = 300
+
+
+def _is_valid_signed_url(signed_url):
+    """
+    True when a signed upload URL can be used: it is an https URL that names a host. Anything else
+    could send file contents in clear text or to an unintended destination. The URL is checked
+    exactly as it will be sent: one with surrounding whitespace is refused, not trimmed.
+    """
+    if not isinstance(signed_url, str) or signed_url != signed_url.strip():
+        return False
+    try:
+        parsed = httpx.URL(signed_url)
+    except (httpx.InvalidURL, TypeError, ValueError):
+        return False
+    return parsed.scheme == HTTPS_SCHEME and bool(parsed.host)
 
 
 class VaultController(BaseVaultController):
@@ -755,6 +776,14 @@ class VaultController(BaseVaultController):
                 column=column_name,
                 file_name=file_name,
                 upload_status=FileUploadStatus.SKIPPED.value,
+            )
+        if not _is_valid_signed_url(signed_url):
+            log_error_log(INVALID_SIGNED_URL_LOG.format(column_name), self._vault_client.get_logger())
+            return UploadFilesColumnResult(
+                column=column_name,
+                file_name=file_name,
+                upload_status=FileUploadStatus.FAILED.value,
+                error=INVALID_SIGNED_URL_MESSAGE,
             )
         try:
             status_code = self.__put_file_source(signed_url, source, content_type)
