@@ -875,8 +875,6 @@ Securely send and receive data between your systems and first- or third-party se
 
 To invoke a connection, use the `invoke` method of the Skyflow client. Build the request with the [`InvokeConnectionRequest`](../docs/api_reference.md#invokeconnectionrequest) class.
 
-**Redirects.** A connection call follows a redirect only to an `https` URL on the connection's own host, so the bearer token and request body are never sent to another host or over plain `http`. Any other redirect is not followed: the call raises a `SkyflowError` whose error code is the redirect's status code, for example 307.
-
 #### Construct an invoke connection request
 
 ```python

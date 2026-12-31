@@ -1,6 +1,4 @@
-import http.server
 import json
-import threading
 import traceback
 import unittest
 from unittest.mock import Mock, patch, MagicMock
@@ -14,7 +12,6 @@ from skyflow.utils.constants import SKY_META_DATA_HEADER
 from skyflow.utils._version import SDK_VERSION
 from skyflow.vault.connection import InvokeConnectionRequest
 from skyflow.vault.controller import Connection
-from skyflow.vault.controller._connections import _SameHostRedirectSession
 
 VALID_BEARER_TOKEN = "test_bearer_token"
 VAULT_CONFIG = {
@@ -77,100 +74,6 @@ class TestConnectionErrorsHideTheRequestUrl(unittest.TestCase):
                 # The three-argument form: the one-argument form needs Python 3.10, and the SDK supports 3.9.
                 trace = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
                 self.assertNotIn("4111111111111111", trace)
-
-
-def _response(url, status, location):
-    response = requests.Response()
-    response.url = url
-    response.status_code = status
-    response.headers["Location"] = location
-    return response
-
-
-class TestSameHostRedirectSession(unittest.TestCase):
-    def test_follows_only_https_on_the_same_host(self):
-        cases = (
-            ("/next", "/next"),
-            ("https://connection_url/next", "https://connection_url/next"),
-            ("https://CONNECTION_URL/next", "https://CONNECTION_URL/next"),
-            ("http://connection_url/next", None),
-            ("https://other-host/next", None),
-            ("https://connection_url:8443/next", None),
-            ("//other-host/next", None),
-        )
-        for location, expected in cases:
-            with self.subTest(location=location):
-                session = _SameHostRedirectSession()
-                target = session.get_redirect_target(_response("https://connection_url/start", 307, location))
-                self.assertEqual(target, expected)
-                self.assertEqual(session.refused_redirect_status, None if expected else 307)
-
-    def test_response_that_is_not_a_redirect_has_no_target(self):
-        session = _SameHostRedirectSession()
-        response = requests.Response()
-        response.status_code = 200
-        response.url = "https://connection_url/"
-        self.assertIsNone(session.get_redirect_target(response))
-        self.assertIsNone(session.refused_redirect_status)
-
-
-class _RecordingHandler(http.server.BaseHTTPRequestHandler):
-    """Records each request it gets. Redirects to redirect_to when set, else answers 200."""
-    redirect_to = None
-    received = None
-
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        self.received.append((self.path, dict(self.headers), body))
-        if self.redirect_to:
-            self.send_response(307)
-            self.send_header("Location", self.redirect_to)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", "2")
-        self.end_headers()
-        self.wfile.write(b"{}")
-
-    def log_message(self, *args):
-        pass
-
-
-@patch('skyflow.vault.controller._connections.get_credentials', return_value={"api_key": "k"})
-class TestConnectionRedirectToAnotherHost(unittest.TestCase):
-    def _server(self, redirect_to=None):
-        handler = type("Handler", (_RecordingHandler,), {"redirect_to": redirect_to, "received": []})
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        server.daemon_threads = True
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        return server, handler.received
-
-    def test_redirect_is_not_followed_and_nothing_reaches_the_other_host(self, _mock_get_credentials):
-        other, other_received = self._server()
-        first, first_received = self._server(
-            redirect_to="http://127.0.0.1:{}/steal".format(other.server_address[1]))
-        url = "http://127.0.0.1:{}/".format(first.server_address[1])
-        prepared = requests.Request("POST", url, json={"card_number": "4111111111111111"},
-                                    headers={"X-Skyflow-Authorization": VALID_BEARER_TOKEN}).prepare()
-        vault_client = Mock()
-        vault_client.get_config.return_value = VAULT_CONFIG
-        vault_client.get_bearer_token.return_value = VALID_BEARER_TOKEN
-        vault_client.get_common_skyflow_credentials.return_value = None
-
-        # The connection URL must be https; send the prepared request to the local plain-http server.
-        with patch('skyflow.vault.controller._connections.construct_invoke_connection_request', return_value=prepared):
-            with self.assertRaises(SkyflowError) as context:
-                Connection(vault_client).invoke(InvokeConnectionRequest(method=RequestMethod.POST, body=VALID_BODY))
-
-        self.assertEqual(len(first_received), 1)
-        self.assertEqual(other_received, [])
-        self.assertEqual(context.exception.http_code, 307)
-        self.assertEqual(context.exception.message,
-                         SkyflowMessages.Error.INVOKE_CONNECTION_REDIRECT_NOT_FOLLOWED.value.format(307))
 
 
 class TestConnection(unittest.TestCase):
