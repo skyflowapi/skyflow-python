@@ -48,4 +48,6 @@
 
    If no credentials are explicitly provided, the SDK automatically looks for the `SKYFLOW_CREDENTIALS` environment variable. This variable must contain a JSON string like one of the examples above.
 
-   If the variable isn't set, the SDK reads `SKYFLOW_CREDENTIALS` from the nearest `.env` file, looking in the current working directory and then its parent directories. The SDK reads only that key and doesn't load the `.env` file into the environment. If your app needs other values from `.env`, call `load_dotenv()` from `python-dotenv` yourself.
+   If the variable isn't set, the SDK reads `SKYFLOW_CREDENTIALS` from the nearest `.env` file, looking in the current working directory and then its parent directories. The first value found is used for the rest of the process. A `SKYFLOW_CREDENTIALS` environment variable, even an empty one, always takes precedence.
+
+   The SDK reads only that key and doesn't load the `.env` file into the environment. If your app needs other values from `.env`, call `load_dotenv()` from `python-dotenv` yourself. To see which keys the SDK skipped, set the log level to `LogLevel.WARN` or lower. The SDK then logs the names of those keys once, without their values.
