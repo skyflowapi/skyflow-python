@@ -1,8 +1,6 @@
 import os
 import json
 import urllib.parse
-from dotenv import load_dotenv
-import dotenv
 import httpx
 from requests.sessions import PreparedRequest
 from requests.models import HTTPError
@@ -12,6 +10,9 @@ import sys
 import re
 from urllib.parse import quote
 from skyflow.error import SkyflowError
+# One .env lookup and cache for the whole process, shared with vault calls that resolve credentials
+# through common.
+from common.utils._utils import _env_skyflow_credentials
 from skyflow.generated.rest import UpdateRecordResponse, BulkDeleteRecordResponse, \
     DetokenizeResponse as GeneratedDetokenizeResponse, TokenizeResponse as GeneratedTokenizeResponse, \
     GetQueryResponse, BulkGetRecordResponse, ErrorResponse
@@ -34,10 +35,7 @@ def get_credentials(config_level_creds = None, common_skyflow_creds = None, logg
         return config_level_creds
     if common_skyflow_creds is not None:
         return common_skyflow_creds
-    dotenv_path = dotenv.find_dotenv(usecwd=True)
-    if dotenv_path:
-        load_dotenv(dotenv_path)
-    env_skyflow_credentials = os.getenv("SKYFLOW_CREDENTIALS")
+    env_skyflow_credentials = _env_skyflow_credentials(logger)
     if env_skyflow_credentials:
         env_creds = env_skyflow_credentials.strip().replace('\n', '\\n')
         return {'credentials_string': env_creds}

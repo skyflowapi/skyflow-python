@@ -90,9 +90,11 @@ class VaultClient(BaseVaultClient):
                 transport=RetryTransport(httpx.HTTPTransport(limits=limits), max_retries, initial_millis, max_millis, call_timeout),
             )
             self._sync_httpx_client = sync_client
+            # Redirects are not followed: a 307 or 308 would re-send the file to whatever location
+            # the response names, including a plain http one, so a redirect is a failed upload.
             self._sync_upload_client = httpx.Client(
                 timeout=timeout,
-                follow_redirects=True,
+                follow_redirects=False,
                 transport=httpx.HTTPTransport(limits=limits),
             )
             self._api_client = SkyflowAuth(

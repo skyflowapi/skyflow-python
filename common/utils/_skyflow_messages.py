@@ -272,6 +272,7 @@ class SkyflowMessages:
         INVALID_VALUE_IN_REIDENTIFY_FILE = f"{error_prefix} Validation error. Invalid value in reidentify file request. Specify the non-empty base64 content or presigned URL of the file."
         FAILED_TO_ENCODE_FILE = f"{error_prefix} Validation error. Failed to encode the file. Ensure the file is in a supported format and try again."
         FAILED_TO_WRITE_OUTPUT_FILE = f"{error_prefix} Failed to write the processed output to {{}}."
+        OUTPUT_PATH_OUTSIDE_DIRECTORY = f"{error_prefix} Failed to write the processed output to {{}}. The path is outside the output directory."
 
     class Info(Enum):
         CLIENT_INITIALIZED = f"{INFO}: [{error_prefix}] Initialized skyflow client."
@@ -489,6 +490,7 @@ class SkyflowMessages:
         CHECK_GUARDRAILS_REQUEST_REJECTED = f"{ERROR}: [{error_prefix}] Check guardrails resulted in failure."
         FAILED_TO_ENCODE_FILE_IN_DEIDENTIFY_FILE = f"{ERROR}: [{error_prefix}] Failed to encode the file in deidentify file."
         FAILED_TO_WRITE_OUTPUT_FILE = f"{ERROR}: [{error_prefix}] Failed to write the processed output to disk."
+        OUTPUT_PATH_OUTSIDE_DIRECTORY = f"{ERROR}: [{error_prefix}] Refused to write processed output outside the output directory."
 
     class Interface(Enum):
         INSERT = "INSERT"
@@ -503,6 +505,11 @@ class SkyflowMessages:
         BAD_REQUEST = "Bad Request"
 
     class Warning(Enum):
+        DOTENV_KEYS_NOT_LOADED = (
+            f"{WARN}: [{error_prefix}] The SDK no longer loads .env files into the environment. "
+            "It reads only SKYFLOW_CREDENTIALS from {}, so these keys are not set: {}. "
+            "If your app needs them, load the file yourself, for example with dotenv.load_dotenv()."
+        )
         DETOKENIZE_REDACTION_KEY_DEPRECATED = (
             f"{WARN}: [{error_prefix}] 'redaction' key in detokenize data is deprecated and will be removed in a future version. Use 'redaction_type' instead."
         )

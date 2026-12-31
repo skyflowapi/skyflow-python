@@ -163,7 +163,7 @@ Credentials resolve **most specific first**:
 
 1. **Per-vault** — `vault_config['credentials']`. Wins for that vault.
 2. **Client-wide** — `Skyflow.builder().add_skyflow_credentials(credentials)`. Used by any vault that has none of its own.
-3. **Environment** — if neither is provided, the SDK reads the `SKYFLOW_CREDENTIALS` environment variable. If that isn't set, it reads `SKYFLOW_CREDENTIALS` from the nearest `.env` file, looking in the current working directory and then its parent directories. The SDK reads only that key and doesn't load the `.env` file into the environment. If your app needs other values from `.env`, call `load_dotenv()` from `python-dotenv` yourself.
+3. **Environment** — if neither is provided, the SDK reads the `SKYFLOW_CREDENTIALS` environment variable. If that isn't set, it reads `SKYFLOW_CREDENTIALS` from the nearest `.env` file, looking in the current working directory and then its parent directories. The SDK reads only that key and doesn't load the `.env` file into `os.environ`. If your app needs other values from `.env`, call `load_dotenv()` from `python-dotenv` yourself. The first value found is used for the rest of the process.
 
 If none of the three yields credentials, the call fails with a `SkyflowError`.
 
@@ -878,6 +878,9 @@ Sample response (partial success):
 ```
 
 Accessors on each `UploadFilesResponseRecord`: `.skyflow_id`, `.table_name`, `.columns`, `.http_code`, `.error`, `.request_id`. Each entry in `.columns` is an `UploadFilesColumnResult` with `.column`, `.file_name`, `.upload_status` (`"UPLOADED"`, `"FAILED"`, or `"SKIPPED"`), and `.error`.
+
+- A column whose signed URL isn't an `https` URL is `FAILED` with the error `"PUT failed: the signed URL is not an https URL"`, and its file is never read or sent.
+- Redirects from the signed URL are not followed; a redirect response is reported as a failed upload (`"PUT failed: <status>"`).
 
 ```python
 for record in response.records:
